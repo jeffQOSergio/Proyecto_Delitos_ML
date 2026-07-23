@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import joblib
+from supabase import create_client
 
 # ============================
 # Cargar modelo y archivos
@@ -10,12 +11,24 @@ modelo = joblib.load("modelo_knn.pkl")
 scaler = joblib.load("scaler.pkl")
 columnas = joblib.load("columnas.pkl")
 
+# ============================
+# Conexión con Supabase
+# ============================
+
+supabase = create_client(
+    str(st.secrets["SUPABASE_URL"]),
+    str(st.secrets["SUPABASE_KEY"])
+)
+
+# ============================
+# Interfaz
+# ============================
+
 st.title("Predicción de Denuncias por Delitos")
 st.write("Aplicación de Machine Learning - KNN")
 
 st.subheader("Ingrese los datos")
 
-# Variables numéricas
 anio = st.number_input(
     "Año de denuncia",
     min_value=2019,
@@ -28,7 +41,6 @@ ubigeo = st.number_input(
     value=140101
 )
 
-# Variables categóricas
 distrito = st.selectbox(
     "Distrito Fiscal",
     ["LAMBAYEQUE"]
@@ -60,6 +72,7 @@ distrito_geo = st.selectbox(
     ["CHICLAYO"]
 )
 
+
 # ============================
 # Predicción
 # ============================
@@ -71,12 +84,10 @@ if st.button("Realizar Predicción"):
         "ubigeo": ubigeo
     }
 
-    # Inicializar todas las columnas dummy en False
     for c in columnas:
         if c not in datos:
             datos[c] = False
 
-    # Activar las categorías seleccionadas
     if f"distrito_fiscal_{distrito}" in datos:
         datos[f"distrito_fiscal_{distrito}"] = True
 
@@ -92,6 +103,7 @@ if st.button("Realizar Predicción"):
     if f"dist_{distrito_geo}" in datos:
         datos[f"dist_{distrito_geo}"] = True
 
+
     X = pd.DataFrame([datos])
 
     X = X[columnas]
@@ -100,7 +112,30 @@ if st.button("Realizar Predicción"):
 
     resultado = modelo.predict(X)
 
+
     if resultado[0] == 1:
-        st.success("Predicción: Alta cantidad de denuncias")
+        prediccion = "Alta cantidad de denuncias"
     else:
-        st.success("Predicción: Baja cantidad de denuncias")
+        prediccion = "Baja cantidad de denuncias"
+
+
+    st.success(f"Predicción: {prediccion}")
+
+
+        # ============================
+    # Guardar en Supabase
+    # ============================
+
+    datos_insert = {
+        "anio": int(anio),
+        "ubigeo": int(ubigeo),
+        "delito": str(generico),
+        "resultado": str(prediccion)
+    }
+
+    try:
+        respuesta = supabase.table("predicciones").insert(datos_insert).execute()
+        st.success("Predicción guardada correctamente en Supabase")
+
+    except Exception as e:
+        st.error(f"Error al guardar: {e}")
